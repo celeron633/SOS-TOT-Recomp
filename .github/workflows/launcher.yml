@@ -1,0 +1,108 @@
+name: Launcher
+
+on:
+  push:
+    branches: [master, main]
+    tags: ["v*"]
+  pull_request:
+    branches: [master, main]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to rebuild and attach to (leave blank for build only)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows x64 installer
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      archive: ${{ steps.package.outputs.archive }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: Test installer, region selection and public ZIP
+        run: python -m unittest discover -s tests/installer -v
+      - name: Build and verify setup without a cartridge
+        id: package
+        shell: pwsh
+        env:
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+        run: |
+          python scripts/build.py release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $prefix = (git rev-parse HEAD).Substring(0, 5)
+          $archive = "SOS-TOT-Setup-$prefix-win64.zip"
+          $hash = (Get-FileHash -LiteralPath "build/package/$archive" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "archive=$archive" >> $env:GITHUB_OUTPUT
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          "$archive  SHA-256  $hash" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/package/${{ steps.package.outputs.archive }}
+          archive: false
+          if-no-files-found: error
+
+  attach:
+    name: Attach installer to existing release
+    needs: build
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.archive }}
+          digest-mismatch: error
+      - name: Check ZIP name, digest and contents
+        shell: bash
+        env:
+          ARCHIVE: ${{ needs.build.outputs.archive }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, os, pathlib, re, zipfile
+          name = os.environ["ARCHIVE"]
+          if not re.fullmatch(r"SOS-TOT-Setup-[0-9a-f]{5}-win64\.zip", name):
+              raise SystemExit("Unexpected archive name")
+          if hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest() != os.environ["SHA256"]:
+              raise SystemExit("Archive digest mismatch")
+          with zipfile.ZipFile(name) as z:
+              if z.namelist() != ["SOS-TOT-Setup.exe"] or z.testzip():
+                  raise SystemExit("Unexpected installer archive")
+              with z.open("SOS-TOT-Setup.exe") as exe:
+                  if exe.read(2) != b"MZ":
+                      raise SystemExit("Missing Windows executable")
+          PY
+      - name: Upload without replacing an existing asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          ARCHIVE: ${{ needs.build.outputs.archive }}
+        run: |
+          set -euo pipefail
+          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          if grep -Fxq "$ARCHIVE" <<< "$assets"; then
+            echo "Already attached: $ARCHIVE"
+            exit 0
+          fi
+          gh release upload "$TAG" "$ARCHIVE"
