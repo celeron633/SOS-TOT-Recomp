@@ -12,6 +12,17 @@ Windows 11 x64，RTX 3060，Vulkan，SOS_SKIP_INTRO=OFF。两版均进入原程�
 
 从项目根目录执行 `python scripts/check_video.py usa` 或 `python scripts/check_video.py jpn`。脚本在 build/run/video/ 下新建独立的回放和存档目录。检查 Y2R 会话结束记录及截图变化，再查看截图确认画面内容和标题切换。附加 `--press-a` 可以单独验证 A 键跳过。
 
+## Linux 验收
+
+WSL2 Debian 13.7 x86_64，WSLg、X11、Mesa llvmpipe 软件 Vulkan，Python 3.13.5、Clang 19、CMake 3.31、Rust 1.99。所有回放静音，数据存放在 build/linux/run/video/。
+
+- `python3 scripts/build.py module` 生成两个 .so 并执行 CTest。检查模块 ABI、地址表和地区函数数量。
+- `python3 scripts/check_video.py usa --press-a` 和 `python3 scripts/check_video.py jpn --press-a` 均已验证片头跳过及对应语言的标题画面。回放以首个 Y2R 转换事件为起点，避免着色器编译耗时改变输入时机。脚本应生成 opening.png、movie.png 和 title.png，需检查截图内容。
+- `python3 scripts/build.py release` 构建无镜像安装器。解压后运行 `QT_QPA_PLATFORM=offscreen ./SOS-TOT-Setup --self-test` 检查两种界面语言、资源和临时桌面入口。打包使用预装的 PySide6 和 PyInstaller。
+- `python3 scripts/check_install.py` 在独立临时目录中完成美版和日版的本地编译安装，检查设置保留和跨地区覆盖拦截。
+- 单独完整回放美版和 BB3J 汉化版，两版各完成 4,544 次 Y2R 转换并进入标题画面。美版在启动参数中设置 LP_NUM_THREADS=4，日版使用默认线程数。未验证同时运行多个实例。
+- llvmpipe 上曾在片头期间发生 Vulkan 提交崩溃。仅在 Linux 的 llvmpipe 驱动上等待 LCD 传输完成后再交给前端。未验证 Linux 硬件 Vulkan 驱动和实际音频输出。
+
 ## 模拟器基准
 
 旧备份直接复制为 .cci 后，Azahar 2124.1 报 Error 8。仅在测试副本 `build/run/backup/BB3E-plain.cci` 中将 0x118F 和 0x418F 从 00 改为 04，保留原始备份。随后观察到游戏窗口标题 STORY OF SEASONS。未独立确认菜单输入。静态分析及编译使用原始 .3ds。

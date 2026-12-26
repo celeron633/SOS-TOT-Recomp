@@ -29,4 +29,11 @@ class Notice(QFrame):
         self.setVisible(state in ("busy", "done"))
         self.status.setStyleSheet("color: #a53820; font-weight: bold" if state == "failed" else "")
         self.percent.setText(f"{self.bar.value()}%")
-        self.status.setText(issue[0] if issue else t(*message))
+        if issue:
+            detail, command = issue
+            text = t("Build tools required", "需要安装编译工具") + " · " + detail
+            if command:
+                text += "\n" + command
+            self.status.setText(text)
+        else:
+            self.status.setText(t(*message))

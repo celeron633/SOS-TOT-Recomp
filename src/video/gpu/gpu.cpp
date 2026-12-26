@@ -78,6 +78,9 @@ struct BlitUniforms {
 };
 
 SDL_GPUDevice *dev = nullptr;
+#if defined(__linux__)
+bool sync_lcd = false;
+#endif
 std::atomic<int> sharpness{0};
 std::atomic<int> readbacks{0}; // GPU -> guest memory copies, for KEY3DS_FPS
 bool ok = false;
@@ -1199,6 +1202,12 @@ void end_interp_frame() {
 
 bool init(SDL_GPUDevice *device) {
     dev = device;
+#if defined(__linux__)
+    const auto props = SDL_GetGPUDeviceProperties(dev);
+    const char *driver = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING, "");
+    sync_lcd = std::strstr(driver, "llvmpipe") != nullptr;
+    if (sync_lcd) LOG("gpu: synchronizing software Vulkan LCD transfers");
+#endif
     if (!(SDL_GetGPUShaderFormats(dev) & SDL_GPU_SHADERFORMAT_SPIRV)) {
         LOG("gpu: this GPU backend doesn't take SPIR-V; using the software renderer");
         return false;
@@ -2085,6 +2094,11 @@ bool display_transfer(uint32_t in, uint32_t out, uint32_t in_w, uint32_t in_h, b
     if (mid) blit(src->twin, q.tex[qmid]);
     if (queue) blit(src->tex, q.tex[qslot]);
     SDL_SubmitGPUCommandBuffer(cmd);
+#if defined(__linux__)
+    // Software Vulkan can fall behind the guest while the decoder is uploading
+    // video frames. Finish the transfer before publishing its LCD slot.
+    if (sync_lcd && !SDL_WaitForGPUIdle(dev)) fatal("LCD transfer: %s", SDL_GetError());
+#endif
 
     SDL_LockMutex(lcd_lock);
     f.latest = slot;

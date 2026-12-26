@@ -57,9 +57,80 @@ jobs:
           archive: false
           if-no-files-found: error
 
+  linux:
+    name: Linux x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      archive: ${{ steps.package.outputs.archive }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+      # Manual backfills can target releases predating the Linux installer.
+      - name: Check for Linux installer support
+        id: support
+        run: |
+          if test -f scripts/linux/toolchain.py; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          elif test -z "$BACKFILL_TAG"; then
+            echo "Linux toolchain is missing" >&2
+            exit 1
+          fi
+        env:
+          BACKFILL_TAG: ${{ inputs.release_tag }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: steps.support.outputs.available == 'true'
+        with:
+          python-version: "3.13"
+      - name: Prepare Linux build dependencies
+        if: steps.support.outputs.available == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential clang cmake ninja-build pkg-config \
+            libssl-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core libx11-dev libxext-dev \
+            libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev libwayland-dev \
+            libxkbcommon-dev libpulse-dev libasound2-dev libgl-dev libegl-dev libdrm-dev libgbm-dev \
+            libdecor-0-dev libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1
+          rustup toolchain install 1.92.0 --profile minimal
+          echo "RUSTUP_TOOLCHAIN=1.92.0" >> "$GITHUB_ENV"
+      - name: Test and package Linux setup without a cartridge
+        id: package
+        if: steps.support.outputs.available == 'true'
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests/installer -v
+          python3 scripts/build.py release
+          archive="SOS-TOT-Setup-$(git rev-parse HEAD | cut -c1-5)-linux-x86_64.tar.gz"
+          hash=$(sha256sum "build/package/$archive" | cut -d' ' -f1)
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "sha256=$hash" >> "$GITHUB_OUTPUT"
+          echo "$archive  SHA-256  $hash" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.support.outputs.available == 'true'
+        with:
+          path: build/package/${{ steps.package.outputs.archive }}
+          archive: false
+          if-no-files-found: error
+
   attach:
-    name: Attach installer to existing release
-    needs: build
+    name: Attach ${{ matrix.platform }} installer to existing release
+    needs: [build, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            archive: ${{ needs.build.outputs.archive }}
+            sha256: ${{ needs.build.outputs.sha256 }}
+          - platform: linux
+            archive: ${{ needs.linux.outputs.archive }}
+            sha256: ${{ needs.linux.outputs.sha256 }}
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -68,22 +139,36 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.archive != ''
         with:
-          name: ${{ needs.build.outputs.archive }}
+          name: ${{ matrix.archive }}
           digest-mismatch: error
-      - name: Check ZIP name, digest and contents
+      - name: Check archive name, digest and contents
+        if: matrix.archive != ''
         shell: bash
         env:
-          ARCHIVE: ${{ needs.build.outputs.archive }}
-          SHA256: ${{ needs.build.outputs.sha256 }}
+          ARCHIVE: ${{ matrix.archive }}
+          PLATFORM: ${{ matrix.platform }}
+          SHA256: ${{ matrix.sha256 }}
         run: |
           python3 - <<'PY'
-          import hashlib, os, pathlib, re, zipfile
+          import hashlib, os, pathlib, re, sys, tarfile, zipfile
           name = os.environ["ARCHIVE"]
-          if not re.fullmatch(r"SOS-TOT-Setup-[0-9a-f]{5}-win64\.zip", name):
+          linux = os.environ["PLATFORM"] == "linux"
+          suffix = "linux-x86_64.tar.gz" if linux else "win64.zip"
+          if not re.fullmatch(r"SOS-TOT-Setup-[0-9a-f]{5}-" + re.escape(suffix), name):
               raise SystemExit("Unexpected archive name")
           if hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest() != os.environ["SHA256"]:
               raise SystemExit("Archive digest mismatch")
+          if linux:
+              with tarfile.open(name, "r:gz") as tar:
+                  member, = tar.getmembers()
+                  if member.name != "SOS-TOT-Setup" or not member.isfile() or member.mode != 0o755:
+                      raise SystemExit("Unexpected Linux installer or mode")
+                  with tar.extractfile(member) as exe:
+                      if exe.read(4) != b"\x7fELF":
+                          raise SystemExit("Missing Linux executable")
+              sys.exit(0)
           with zipfile.ZipFile(name) as z:
               if z.namelist() != ["SOS-TOT-Setup.exe"] or z.testzip():
                   raise SystemExit("Unexpected installer archive")
@@ -92,12 +177,13 @@ jobs:
                       raise SystemExit("Missing Windows executable")
           PY
       - name: Upload without replacing an existing asset
+        if: matrix.archive != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
-          ARCHIVE: ${{ needs.build.outputs.archive }}
+          ARCHIVE: ${{ matrix.archive }}
         run: |
           set -euo pipefail
           assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')

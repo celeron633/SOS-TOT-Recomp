@@ -9,7 +9,7 @@ from PyInstaller.archive.readers import CArchiveReader
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from target import BIN, CTR, GAME, RECOMP
+from target import BIN, CTR, GAME, RECOMP, native
 from package import runtime_files
 
 
@@ -19,9 +19,11 @@ def verify(exe):
     required.update({Path("assets/trio-of-towns.jpg"), Path("assets/installer-wood.png"), Path("scripts/packages.json"), Path("src/app/SOS-TOT.ico"), Path("module/CMakeLists.txt"), Path("CMakeLists.txt")})
     if required - files:
         raise SystemExit(f"Missing setup files: {required - files}")
+    if native.EXE == "" and not os.access(exe, os.X_OK):
+        raise SystemExit("Setup is missing its executable permission")
     for file in files:
         if (file.suffix.lower() in {".cci", ".3ds", ".cxi", ".cia", ".pdb", ".cpp"}
-                or file.name.lower() in {"sos_tot_usa.dll", "sos_tot_jpn.dll", "save0.bin", "save1.bin", "cec.bin", "rom.path", "code.bin", "settings.json"}
+                or file.name.lower() in {"sos_tot_usa.dll", "sos_tot_jpn.dll", "sos_tot_usa.so", "sos_tot_jpn.so", "save0.bin", "save1.bin", "cec.bin", "rom.path", "code.bin", "settings.json"}
                 or file.is_relative_to(GAME.relative_to(ROOT)) or file.is_relative_to(BIN.relative_to(ROOT) / "data")
                 or file.is_relative_to(BIN.relative_to(ROOT) / "captures") or file.is_relative_to("local")):
             raise SystemExit(f"Unexpected setup file: {file}")

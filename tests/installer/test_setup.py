@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tools/installer")]
-from target import native
+from target import native, OUTPUT
 from pipeline import Text, destination, check_output, inspect_rom, publish, setup
 
 
@@ -37,7 +37,7 @@ def image(title=USA, encrypted=False):
 
 class InstallerTests(unittest.TestCase):
     def setUp(self):
-        folder = ROOT / "build/run"
+        folder = OUTPUT / "run"
         folder.mkdir(parents=True, exist_ok=True)
         temp = TemporaryDirectory(dir=folder)
         self.addCleanup(temp.cleanup)
@@ -108,6 +108,41 @@ class InstallerTests(unittest.TestCase):
         (self.out / "README.txt").write_text("unrelated")
         with self.assertRaises(ValueError):
             check_output(self.out, self.rom)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux system tools")
+    def test_missing_tools_before_copy(self):
+        with patch.dict("os.environ", PATH=""), patch("pipeline.install") as download:
+            issue = native.tool_issue("module")
+            self.assertIn("sudo apt install build-essential clang cmake ninja-build", issue[1])
+            with self.assertRaisesRegex(ValueError, "clang"):
+                setup(self.rom, self.out, None, None)
+            download.assert_not_called()
+            self.assertEqual(list(self.out.iterdir()), [self.out / "data"])
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux system tools")
+    def test_cmake_version_and_retry(self):
+        with patch("shutil.which", return_value="/bin/tool"), patch("subprocess.check_output") as version:
+            version.return_value = "cmake version 3.23.0"
+            self.assertIn("cmake >= 3.24", native.tool_issue("module")[0])
+            version.return_value = "cmake version 3.24.0"
+            self.assertIsNone(native.tool_issue("module"))
+            self.assertEqual(native.NATIVE, ())
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux desktop entries")
+    def test_desktop_shortcut(self):
+        from desktop import shell
+
+        exe = self.out / 'Game 100% "$test"' / native.APP
+        link = shell.shortcut(exe, self.root, "jpn")
+        shell.verify_shortcut(link, exe)
+        self.assertEqual(link.name, "SOS-TOT-JPN.desktop")
+        self.assertNotEqual(link, shell.shortcut(exe, self.root, "usa"))
+        self.assertIn("100%%", link.read_text())
+        self.assertEqual(shell.shortcut(exe, self.root, "jpn"), link)
+        link.write_text("unrelated")
+        with self.assertRaises(FileExistsError):
+            shell.shortcut(exe, self.root, "jpn")
+        self.assertEqual(link.read_text(), "unrelated")
 
     def test_upgrade_and_rollback(self):
         name = native.APP

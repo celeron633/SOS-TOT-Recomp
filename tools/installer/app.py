@@ -340,7 +340,7 @@ def self_test(window, log):
     check("Default folder", window.paths[1].text(), str(GAMES))
     check("Default language", window.languages.checkedId(), 0)
     check("Shortcut enabled", window.shortcut.isChecked(), True)
-    check("English install label", window.action.text(), "Install game")
+    check("English install label", window.action.text(), "Check again" if window.issue else "Install game")
     window.shortcut.click()
     window.languages.button(1).click()
 

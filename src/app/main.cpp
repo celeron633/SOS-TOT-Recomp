@@ -64,6 +64,7 @@ void on_fault(int sig, siginfo_t *info, void *) {
     // where in the runtime it happened: "module(+offset)" lines for addr2line
     void *frames[32];
     int count = backtrace(frames, 32);
+    backtrace_symbols_fd(frames, count, STDERR_FILENO);
     Dl_info self{};
     dladdr(reinterpret_cast<void *>(&on_fault), &self);
     for (int i = 0; i < count; i++) {

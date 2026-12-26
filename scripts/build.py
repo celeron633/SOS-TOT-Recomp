@@ -1,4 +1,4 @@
-"""Build the Windows host, independent regional modules, or the standalone installer."""
+"""Build the native host, independent regional modules, or the standalone installer."""
 import argparse
 import hashlib
 import os
@@ -19,6 +19,7 @@ def run(*args, **kwargs):
 
 
 def build_tools():
+    check_tools("generate")
     cargo, env, mode = native.cargo(install, TOOLS)
     run(cargo, "build", "--release", mode, "--target-dir", TARGET, env=env)
 
@@ -53,12 +54,14 @@ def generate(region, path, verify=False):
 def compile_target(project, region, jobs, test=False):
     prepare(*native.NATIVE, *(() if project == "module" else native.HOST))
     build = OUTPUT / (project if project == "host" else f"{project}-{region}")
+    if project == "host":
+        native.prepare_host(TOOLS, OUTPUT)
     cmd = configure_command(project, build, region=region)
     env = native.environment(TOOLS)
     run(*cmd, env=env)
     run(cmd[0], "--build", build, "-j", str(jobs), env=env)
     if test:
-        run(TOOLS / "cmake/bin/ctest.exe", "--test-dir", build, "--output-on-failure", env=env)
+        run(Path(cmd[0]).with_name("ctest" + native.EXE), "--test-dir", build, "--output-on-failure", env=env)
 
 
 def main():

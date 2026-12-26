@@ -11,9 +11,8 @@ from bootstrap import install
 from desktop import shell
 from target import BIN, CTR, RECOMP, ROOT, TARGET, TOOLS, native
 from target import configure_command
-from regions import CARTS
 from package import runtime_files
-from regions import Text, inspect_rom
+from regions import CARTS, Text, inspect_rom
 
 GAMES = Path.home() / "Games"
 

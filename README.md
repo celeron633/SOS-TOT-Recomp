@@ -2,9 +2,9 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-A Windows PC port of *Story of Seasons: Trio of Towns* for Nintendo 3DS, built using static recompilation. The build tools translate the ARM and Thumb code from your cartridge dump into a native game module. Both regions share a C++ runtime for dual-screen rendering, input, audio, and saves.
+A Windows and Linux port of *Story of Seasons: Trio of Towns* for Nintendo 3DS, built using static recompilation. The build tools translate the ARM and Thumb code from your cartridge dump into a native game module. Both regions share a C++ runtime for dual-screen rendering, input, audio, and saves.
 
-**Current status** — On Windows x64 with Vulkan, both tested versions played the opening movie through to the title screen and reached difficulty selection. The Chinese-language BB3J build also loaded an existing Citra save in Westown. A full playthrough and reloading a save created by this port after restarting remain unverified.
+**Current status** — On Windows x64 with Vulkan, both tested versions played the opening movie through to the title screen and reached difficulty selection. The Chinese-language BB3J build also loaded an existing Citra save in Westown. On WSL2 Debian 13 x86_64, both versions played the full opening movie and reached the title screen using software Vulkan. A full playthrough and reloading a save created by this port after restarting remain unverified.
 
 ## Screenshots
 
@@ -14,7 +14,7 @@ A Windows PC port of *Story of Seasons: Trio of Towns* for Nintendo 3DS, built u
 
 ## Quick start
 
-Use Windows x64 with a Vulkan-capable graphics driver and your own decrypted base cartridge dump (`.cci` or `.3ds`) without updates. The runtime checks the Title ID and the decompressed program hash. Follow the links below for the tested fingerprints.
+Use Windows x64 or Linux x86_64 with a Vulkan-capable graphics driver and your own decrypted base cartridge dump (`.cci` or `.3ds`) without updates. The runtime checks the Title ID and the decompressed program hash. Follow the links below for the tested fingerprints.
 
 | Cartridge | Tested game language | Native module | Save folder ID |
 | --- | --- | --- | --- |
@@ -22,6 +22,19 @@ Use Windows x64 with a Vulkan-capable graphics driver and your own decrypted bas
 | [Japan · CTR-P-BB3J](docs/architecture/bb3j.md) | Simplified Chinese translation | `sos_tot_jpn.dll` | `0004000000185300` |
 
 The original Japanese-language release has not been tested. The installer and in-game settings menu default to English and can switch to Simplified Chinese. Game text comes from your cartridge.
+
+### Linux x86_64
+
+Extract `SOS-TOT-Setup-xxxxx-linux-x86_64.tar.gz` and run `./SOS-TOT-Setup` in a graphical session. Setup uses system Clang, CMake 3.24+ and Ninja to compile your module. The default folders are `~/Games/SOS-TOT-USA` and `~/Games/SOS-TOT-JPN`. Run `./SOS-TOT` from the installed folder.
+
+For a source build, install Python 3.12+, Rust 1.88+, Cargo and the [Linux development packages](docs/build/README.md#linux-x86_64). From the project root, replace the example path with your dump.
+
+~~~sh
+python3 scripts/build.py --rom "$HOME/Games/Trio of Towns.3ds"
+./build/linux/bin/SOS-TOT
+~~~
+
+Linux builds use `build/linux/bin/modules/sos_tot_usa.so` or `sos_tot_jpn.so`. Keep the cartridge in place. With both modules built and both dumps in `rom/`, use `python3 Play.py usa` or `python3 Play.py jpn`.
 
 ### Install with Windows Setup
 
@@ -33,7 +46,7 @@ The default folders are `%USERPROFILE%\Games\SOS-TOT-USA` and `%USERPROFILE%\Gam
 
 To build the installer from source without a cartridge, run `python scripts/build.py installer` from the project root with Python 3.12 or newer. The result is `build/package/SOS-TOT-Setup.exe`.
 
-### Build and play from source
+### Build and play from source on Windows
 
 Install Python 3.12 or newer. Run these commands in PowerShell from the project root, replacing the example path with your dump. A single cartridge is enough.
 
@@ -46,17 +59,17 @@ The first build downloads dependencies into `build/tools/`. Keep the dump in pla
 
 If you keep both dumps in `rom/`, run `python scripts/build.py` to build both modules. Launch with [Play-usa.cmd](Play-usa.cmd) or [Play-jpn.cmd](Play-jpn.cmd).
 
-### Build a public installer ZIP
+### Build a public installer archive
 
-Run `python scripts/build.py release` without a cartridge. The build verifies the installer and writes `build/package/SOS-TOT-Setup-win64.zip`. The [release guide](docs/build/README.md#github-actions-与-release) explains automatic builds and attaching an installer to an existing release.
+Run `python scripts/build.py release` without a cartridge. The build verifies the installer and writes `build/package/SOS-TOT-Setup-win64.zip`. On Linux, `python3 scripts/build.py release` produces `build/package/SOS-TOT-Setup-linux-x86_64.tar.gz`. The [release guide](docs/build/README.md#github-actions-与-release) explains automatic builds and attaching an installer to an existing release.
 
-### Build a private portable ZIP
+### Build a private portable archive
 
 ~~~powershell
 python scripts/build.py package --rom "D:/Games/Trio of Towns.3ds"
 ~~~
 
-Extract the entire region-specific ZIP from `build/package/` and run `SOS-TOT.exe`. **Keep the ZIP private.** It includes your dump and game module. Saves and settings stay on the build machine.
+Extract the entire region-specific ZIP from `build/package/` and run `SOS-TOT.exe`. On Linux, use `python3 scripts/build.py package --region jpn` or replace `jpn` with `usa`. Extract the archive under `build/linux/package/`. **Keep portable archives private.** Each includes your dump and game module. Saves and settings stay on the build machine.
 
 ## Default controls
 
@@ -75,15 +88,15 @@ Click the bottom screen or press K to skip the opening movie. In the Esc menu, u
 
 ## Settings and saves
 
-Paths are relative to `SOS-TOT.exe`. For a source build, the executable is in `build/bin/`.
+Paths are relative to the executable, in `build/bin/` on Windows or `build/linux/bin/` on Linux for source builds.
 
-- `data/settings.json` stores display and input settings. Internal resolution defaults to 2×. When launching the EXE directly, `game.rom` takes priority over the build-time path in `rom.path`.
+- `data/settings.json` stores display and input settings. Internal resolution defaults to 2×. When launching the executable directly, `game.rom` takes priority over the build-time path in `rom.path`.
 - `data/state/games/<Title ID>/save/` holds the region's save files. Use the folder ID from the table above. Back up the entire `data/` directory before moving saves.
 - `captures/` holds F12 screenshots and diagnostic logs.
 
 ## Testing and development
 
-Run `python scripts/build.py verify --region usa` to regenerate the US code and compare it with the existing build. Run `python scripts/check_video.py jpn` for a muted opening movie replay with separate test data under `build/run/video/`. Both commands look for dumps in `rom/` and accept `usa` or `jpn`.
+Run `python scripts/build.py verify --region usa` to regenerate the US code and compare it with the existing build. Run `python scripts/check_video.py jpn` for a muted opening movie replay with separate test data under `build/run/video/`. Linux uses `python3` and stores replay output under `build/linux/run/video/`. Both commands look for dumps in `rom/` and accept `usa` or `jpn`.
 
 When a native function is missing, the runtime falls back to the ARM11 interpreter and records the address in `data/arm-misses.tsv`.
 

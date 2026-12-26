@@ -19,7 +19,7 @@ else()
     add_link_options(-static)
 endif()
 add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-ffp-contract=off>")
-set(KEY_TOOLS "${PROJECT_SOURCE_DIR}/build/tools" CACHE PATH "Local toolchain and dependencies")
+set(KEY_TOOLS "${KEY_BUILD_ROOT}/tools" CACHE PATH "Local toolchain and dependencies")
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 20)
@@ -54,10 +54,10 @@ if(KEY_BUILD_HOST)
 endif()
 
 
-if(WIN32 AND KEY_BUILD_MODULE AND EXISTS "${PROJECT_SOURCE_DIR}/scripts/check_module.c")
+if(KEY_BUILD_MODULE AND EXISTS "${PROJECT_SOURCE_DIR}/scripts/check_module.c")
     enable_testing()
     add_executable(check_module scripts/check_module.c)
-    target_link_libraries(check_module PRIVATE key3ds_abi)
+    target_link_libraries(check_module PRIVATE key3ds_abi ${CMAKE_DL_LIBS})
     foreach(region IN ITEMS usa jpn)
         if(NOT TARGET sos_tot_${region})
             continue()
@@ -68,7 +68,7 @@ if(WIN32 AND KEY_BUILD_MODULE AND EXISTS "${PROJECT_SOURCE_DIR}/scripts/check_mo
             set(bounds 28410 0x594ca8)
         endif()
         add_test(NAME module_${region} COMMAND check_module
-            "./sos_tot_${region}.dll" ${bounds}
+            "./$<TARGET_FILE_NAME:sos_tot_${region}>" ${bounds}
             WORKING_DIRECTORY "${KEY3DS_BIN_DIR}/modules")
     endforeach()
 endif()

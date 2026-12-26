@@ -1,4 +1,4 @@
-"""Opt-in end-to-end check with two local dumps. All writes stay in build/run."""
+"""Opt-in end-to-end check with two local dumps. Uses temporary installations under the platform build tree."""
 from pathlib import Path
 import sys
 import tempfile
@@ -7,9 +7,10 @@ root = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(root / "tools/installer"),str(root / "scripts")]
 from pipeline import inspect_rom, setup, native
 from regions import carts
+from target import OUTPUT
 
 def main():
-    runs = root / "build/run"
+    runs = OUTPUT / "run"
     runs.mkdir(exist_ok=True, parents=True)
     images = carts()
     for region in ("usa","jpn"):
